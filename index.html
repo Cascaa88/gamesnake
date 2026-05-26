@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Snake Turbo - Versao Limpa</title>
+    <style>
+        body {
+            background-color: #0b0c10;
+            color: #ffffff;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+        .container {
+            text-align: center;
+            position: relative;
+        }
+        .placar {
+            font-size: 20px;
+            margin-bottom: 10px;
+            color: #00f2fe;
+        }
+        canvas {
+            background-color: #050508;
+            border: 3px solid #00f2fe;
+            border-radius: 8px;
+            display: block;
+        }
+        .tela-inicio {
+            position: absolute;
+            top: 40px;
+            left: 0;
+            width: 400px;
+            height: 400px;
+            background: rgba(11, 12, 16, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+        }
+        .btn {
+            background: #00f2fe;
+            color: #0b0c10;
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+        }
+        .btn:hover {
+            background: #ff007f;
+            color: #fff;
+        }
+        .info {
+            margin-top: 10px;
+            color: #66788f;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="placar">Pontos: <span id="score">0</span> | Recorde: <span id="highScore">0</span></div>
+        
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
+
+        <div id="uiOverlay" class="tela-inicio">
+            <h2 id="uiTitle" style="color: #00f2fe; font-size: 32px; margin-bottom: 20px;">S N A K E</h2>
+            <button id="uiBtn" class="btn">JOGAR</button>
+        </div>
+
+        <div class="info">
+            Use as [Setas] para mover | [P] Pausar<br>
+            Cobra atravessa paredes! Desvie dos blocos cinzas.
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        
+        const GRID_SIZE = 20;
+        const TILE_COUNT = 20; // 400 / 20
+
+        let snake = [];
+        let food = { x: 0, y: 0, isGold: false };
+        let obstacles = [];
+        let dx = 0;
+        let dy = -1;
+        let nextDx = 0;
+        let nextDy = -1;
+        
+        let score = 0;
+        let highScore = localStorage.getItem("snake_max_score") || 0;
+        document.getElementById("highScore").innerText = highScore;
+
+        let lastTime = 0;
+        let speed = 8;
+        let gameRunning = false;
+        let isPaused = false;
+
+        const uiOverlay = document.getElementById("uiOverlay");
+        const uiTitle = document.getElementById("uiTitle");
+        const uiBtn = document.getElementById("uiBtn");
+        const scoreElement = document.getElementById("score");
+
+        uiBtn.addEventListener("click", () => {
+            if (!gameRunning) {
+                startNewGame();
+            } else if (isPaused) {
+                isPaused = false;
+                uiOverlay.style.display = "none";
+            }
+        });
+
+        function startNewGame() {
+            snake = [
+                { x: 10, y: 10 },
+                { x: 10, y: 11 },
+                { x: 10, y: 12 }
+            ];
+            dx = 0; dy = -1;
+            nextDx = 0; nextDy = -1;
+            score = 0;
+            speed = 8;
+            scoreElement.innerText = score;
+            
+            // Criar 3 obstáculos aleatórios
+            obstacles = [];
+            while(obstacles.length < 3) {
+                let ox = Math.floor(Math.random() * TILE_COUNT);
+                let oy = Math.floor(Math.random() * TILE_COUNT);
+                if (ox !== 10) { // Não nasce na linha da cobra
+                    obstacles.push({x: ox, y: oy});
+                }
+            }
+
+            spawnFood();
+            gameRunning = true;
+            isPaused = false;
+            uiOverlay.style.display = "none";
+        }
+
+        function spawnFood() {
+            let valid = false;
+            while (!valid) {
+                food.x = Math.floor(Math.random() * TILE_COUNT);
+                food.y = Math.floor(Math.random() * TILE_COUNT);
+                
+                let onSnake = snake.some(p => p.x === food.x && p.y === food.y);
+                let onObstacle = obstacles.some(o => o.x === food.x && o.y === food.y);
+                valid = !onSnake && !onObstacle;
+            }
+            food.isGold = Math.random() < 0.25; // 25% de chance de ser dourada
+        }
+
+        function gameLoop(time) {
+            window.requestAnimationFrame(gameLoop);
+
+            if (!gameRunning || isPaused) return;
+
+            const diff = (time - lastTime) / 1000;
+            if (diff < 1 / speed) return;
+            lastTime = time;
+
+            update();
+            draw();
+        }
+
+        function update() {
+            dx = nextDx;
+            dy = nextDy;
+
+            // Avança a cabeça com Borda Infinita
+            let nx = snake[0].x + dx;
+            let ny = snake[0].y + dy;
+
+            if (nx < 0) nx = TILE_COUNT - 1;
+            if (nx >= TILE_COUNT) nx = 0;
+            if (ny < 0) ny = TILE_COUNT - 1;
+            if (ny >= TILE_COUNT) nx = 0; // Correção de digitação do eixo Y aqui:
+            if (ny >= TILE_COUNT) ny = 0;
+
+            const head = { x: nx, y: ny };
+
+            // Colisão com obstáculos
+            if (obstacles.some(o => o.x === head.x && o.y === head.y)) {
+                endGame();
+                return;
+            }
+
+            // Colisão com o próprio corpo
+            if (snake.some(p => p.x === head.x && p.y === head.y)) {
+                endGame();
+                return;
+            }
+
+            snake.unshift(head);
+
+            // Comeu a comida?
+            if (head.x === food.x && head.y === food.y) {
+                if (food.isGold) {
+                    score += 20;
+                    speed += 0.8;
+                } else {
+                    score += 10;
+                    speed += 0.4;
+                }
+                scoreElement.innerText = score;
+
+                if (score > highScore) {
+                    highScore = score;
+                    localStorage.setItem("snake_max_score", highScore);
+                    document.getElementById("highScore").innerText = highScore;
+                }
+                spawnFood();
+            } else {
+                snake.pop();
+            }
+        }
+
+        function draw() {
+            // Limpa tela
+            ctx.fillStyle = "#050508";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Desenha Grade de fundo de leve
+            ctx.strokeStyle = "#12131c";
+            for(let i=0; i<TILE_COUNT; i++) {
+                ctx.strokeRect(i*GRID_SIZE, 0, GRID_SIZE, canvas.height);
+                ctx.strokeRect(0, i*GRID_SIZE, canvas.width, GRID_SIZE);
+            }
+
+            // Desenha Obstáculos (Cinzas)
+            ctx.fillStyle = "#555c68";
+            obstacles.forEach(o => {
+                ctx.fillRect(o.x * GRID_SIZE + 2, o.y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4);
+            });
+
+            // Desenha Comidinha
+            ctx.fillStyle = food.isGold ? "#ffd700" : "#ff007f";
+            ctx.beginPath();
+            ctx.arc(food.x * GRID_SIZE + 10, food.y * GRID_SIZE + 10, 8, 0, Math.PI*2);
+            ctx.fill();
+
+            // Desenha Cobra
+            snake.forEach((p, i) => {
+                ctx.fillStyle = (i === 0) ? "#00f2fe" : "#00a3cc";
+                ctx.fillRect(p.x * GRID_SIZE + 1, p.y * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+            });
+        }
+
+        function endGame() {
+            gameRunning = false;
+            uiTitle.innerText = "GAME OVER";
+            uiBtn.innerText = "REINICIAR";
+            uiOverlay.style.display = "flex";
+        }
+
+        window.addEventListener("keydown", e => {
+            if (e.key.toLowerCase() === 'p' && gameRunning) {
+                isPaused = !isPaused;
+                if (isPaused) {
+                    uiTitle.innerText = "PAUSADO";
+                    uiBtn.innerText = "CONTINUAR";
+                    uiOverlay.style.display = "flex";
+                } else {
+                    uiOverlay.style.display = "none";
+                }
+                return;
+            }
+
+            if (!gameRunning || isPaused) return;
+
+            switch (e.key) {
+                case "ArrowUp":    if (dy !== 1)  { nextDx = 0; nextDy = -1; } break;
+                case "ArrowDown":  if (dy !== -1) { nextDx = 0; nextDy = 1; }  break;
+                case "ArrowLeft":  if (dx !== 1)  { nextDx = -1; nextDy = 0; } break;
+                case "ArrowRight": if (dx !== -1) { nextDx = 1; nextDy = 0; }  break;
+            }
+        });
+
+        // Start loop
+        window.requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
